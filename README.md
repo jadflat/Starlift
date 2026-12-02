@@ -80,7 +80,9 @@ The weather changes from game to game: a stage may be clear, or a storm.
 ## The SD card
 
 STARLIFT keeps its music, its big pictures, its worlds and its words in **STARLIFT.DAT** on the SD card: copy it to the
-card's root, and `Starlift.CHG` to `GAMES\GAMES`. Without the file the game asks for the card.
+card's root, and the `.CHG` for your board (`Starlift-0.47-rev0.CHG` or `-rev1.CHG`) to `GAMES\GAMES`. Without the file the game asks for the card.
+
+Supports CHGame Rev0 and Rev1/1.5 (CHGame 0.4.1). Rev1 is untested on real hardware. `dist/Starlift.chgame` is one file with a build for each board; `dist/Starlift-0.47-rev0.CHG` and `dist/Starlift-0.47-rev1.CHG` are the per-board files for the SD menu.
 
 ## Saving
 

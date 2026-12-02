@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.47 (2026-12-02)
+
+- Supports CHGame Rev0 and Rev1/1.5 (CHGame 0.4.1). Rev1 is untested on real hardware.
+- `dist/Starlift.chgame` is one file with a build for each board; `dist/Starlift-0.47-rev0.CHG` and `-rev1.CHG` are the per-board files for the SD card (still with `STARLIFT.DAT`).
+- Vendored CHGame updated to 0.4.1; Rev1 speaker handled.
+
 ## 0.46 (2026-11-11)
 
 - Smoother on the board: the ground tile draws 9x faster, a stage loads over 3 frames, and the card is laid out so every stage stays under 33.3 ms a frame (30 fps).

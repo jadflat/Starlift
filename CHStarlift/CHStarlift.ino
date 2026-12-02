@@ -42,7 +42,7 @@
 #ifdef SL_STAGESEL
 #define SL_VERSION "0.30j"                                        // jadflat's local build: stage select
 #else
-#define SL_VERSION "0.46"
+#define SL_VERSION "0.47"
 #endif
 #ifdef SL_STAGESEL
 #define SL_NOSAVE                                                  // the local test build does not load or save
@@ -319,10 +319,10 @@ static NOINL void blitBC(const Spr &s, int cx, int by, bool flip) { blitBC(s, cx
 static NOINL void blitBC(int s, int cx, int by, bool flip) { blitBC(s, cx, by, flip, 255, MAP); }
 static NOINL void blitRm(int s, int x, int y, bool flip, uint32_t rm) { uint8_t mp[14]; remap(mp, rm); blit(s, x, y, flip, 255, mp); }   // in a world's own colours
 // text with a number in it, without printf (which costs about 2 KB of flash): fmt(buf, T(MS_SCORE), n, T(MS_PTS))
-static NOINL char *fmt(char *d, const char *a, int v = -1, const char *b = "", int v2 = -1, const char *c = "") {
+static NOINL char *fmt(char *d, const char *a, int v = -1, const char *b = nullptr, int v2 = -1, const char *c = nullptr) {
     char *o = d;
-    auto str = [&](const char *t) { while (*t) *o++ = *t++; };
-    auto num = [&](int n) { char tmp[11]; int k = 0; if (n < 0) { *o++ = '-'; n = -n; } do { tmp[k++] = (char)('0' + n % 10); n /= 10; } while (n); while (k) *o++ = tmp[--k]; };
+    auto str = [&](const char *t) { while (t && *t) *o++ = *t++; };
+    auto num = [&](int n) { char tmp[11]; int k = 0; do { tmp[k++] = (char)('0' + n % 10); n /= 10; } while (n); while (k) *o++ = tmp[--k]; };
     str(a); if (v >= 0) num(v); str(b); if (v2 >= 0) num(v2); str(c);
     *o = 0;
     return d;
@@ -333,12 +333,10 @@ static NOINL const char *T(uint8_t id) {
     static char buf[2][32];
     static uint8_t turn;
     char *d = buf[turn ^= 1];
-    d[0] = 0;
-    const uint8_t *p = card::at(CARD_MSG + id * 2u);
-    if (p) {
-        const uint32_t off = CARD_MSG + (uint32_t)(p[0] | p[1] << 8);
-        if (const uint8_t *q = card::at(off)) { uint8_t k = 0; while (k < 31 && q[k]) { d[k] = (char)q[k]; k++; } d[k] = 0; }
-    }
+    const uint8_t *p = card::at(CARD_MSG + id * 2u), *q = p ? card::at(CARD_MSG + (uint32_t)(p[0] | p[1] << 8)) : nullptr;
+    uint8_t k = 0;
+    if (q) while (k < 31 && q[k]) { d[k] = (char)q[k]; k++; }
+    d[k] = 0;
     return d;
 }
 // all the text is the small 3 x 5 font (the call-outs at twice its size): one font in flash, not two
@@ -1287,14 +1285,15 @@ static void updateShots() {
                 const int ex = e.x >> 4, ey = e.y >> 4, hw = e.kind == E_UFO ? 11 : e.kind == E_MOTHER ? 22 : 6;
                 if (e.kind == E_UFO && ey < TOP) continue;
                 if (absi(s.x - ex) <= hw && absi(s.y - ey) <= (s.kind >= 2 ? 8 : 5)) {
-                    if ((s.kind & 6) == 2) { if (e.hit || (e.kind == E_WORM && e.st == 0)) continue; e.hit = 30; }
+                    const bool pierce = (s.kind & 6) == 2;
+                    if (pierce) { if (e.hit || (e.kind == E_WORM && e.st == 0)) continue; e.hit = 30; }
                     else {
                         s.life = 0;
                         e.hit = 4;
                         if (s.kind == 1 && e.kind == E_MOTHER) break;                    // a cannon round does nothing to a mothership's armour
                     }
                     part(s.x, s.y, -s.dir * 10, -8, s.kind >= 2 ? 10 : 8, C_WHITE);
-                    if ((s.kind & 6) == 2) {
+                    if (pierce) {
                         if (e.hp <= 4) killEn(e); else { e.hp -= 4; sfx(S_HIT); }
                         continue;
                     }
@@ -1421,8 +1420,7 @@ static void drawSkyObjects() {
         for (int x = 0; x < 128; x++) {
             const int wx = x + (cam >> 5), top = TOP + 6 + (isin(wx * 3 + frameNo) >> 5);
             const int len = 10 + (isin(wx * 5 + frameNo / 2) >> 5);
-            uint8_t *b = gfx_fb + top * GFX_FB_STRIDE + (x >> 1);      // (straight into the framebuffer: always on screen)
-            for (int i = 0; i < len; i++, b += GFX_FB_STRIDE) if (((x + top + i) & 1) == 0 || i < 3) { const uint8_t c = i < 4 ? C_GREEN : C_ACC; *b = (x & 1) ? (uint8_t)((*b & 0x0F) | (c << 4)) : (uint8_t)((*b & 0xF0) | c); }
+            for (int i = 0; i < len; i++) if (((x + top + i) & 1) == 0 || i < 3) pset(x, top + i, i < 4 ? C_GREEN : C_ACC);
         }
         break;
     }
@@ -1906,8 +1904,11 @@ static void adBoard(int x, int y, const char *t, uint32_t h) {
     const int w = text35Width(t) + 6, ht = 11;
     if (x > 128 || x + w < 0) return;
     R(x, y, w, ht, C_INK);
-    for (int k = 0; k < w; k += 2) { const uint8_t c = ((k / 2 + (frameNo >> 2)) & 1) ? C_GOLD : C_RED; pset(x + k, y, c); pset(x + w - 1 - k, y + ht - 1, c); }
-    for (int k = 2; k < ht - 1; k += 2) { const uint8_t c = ((k / 2 + (frameNo >> 2)) & 1) ? C_GOLD : C_RED; pset(x, y + k, c); pset(x + w - 1, y + ht - 1 - k, c); }
+    for (int k = 0; k < w; k += 2) {
+        const uint8_t c = ((k / 2 + (frameNo >> 2)) & 1) ? C_GOLD : C_RED;
+        pset(x + k, y, c); pset(x + w - 1 - k, y + ht - 1, c);
+        if (k >= 2 && k < ht - 1) { pset(x, y + k, c); pset(x + w - 1, y + ht - 1 - k, c); }
+    }
     const int ph = (frameNo + (int)(h & 255)) & 63;
     const bool on = (h & 4) ? ph < 44 || (ph & 4) : true;             // some boards blink off and on, the rest pulse
     if (on) t35(x + 3, y + 3, t, (ph & 32) ? C_ACC : (h & 8) ? C_GOLD : C_WHITE);   // neon, blinking or pulsing
@@ -1921,9 +1922,9 @@ static void drawBeam(int ux, int uy, int gy) {                       // the trac
         for (int dx = -hw; dx <= hw; dx++) {
             const int x = ux + dx;
             const int k = (y * 2 - frameNo * 3 + absi(dx)) & 7;
-            if (absi(dx) == hw) { if ((y + frameNo) & 1) psetR(x, y, C_GREEN); }
-            else if (k == 0) psetR(x, y, C_WHITE);
-            else if (k < 3 && ((x + y + frameNo) & 1)) psetR(x, y, C_GREEN);
+            if (absi(dx) == hw) { if ((y + frameNo) & 1) pset(x, y, C_GREEN); }
+            else if (k == 0) pset(x, y, C_WHITE);
+            else if (k < 3 && ((x + y + frameNo) & 1)) pset(x, y, C_GREEN);
         }
     }
 }
@@ -2082,7 +2083,7 @@ static void drawLander() {
             const int px = nx - cam + ((dxs * k) >> 8), py = ny + ((dys * k) >> 8);
             const uint8_t c = k < 1 ? C_WHITE : k < 3 ? C_GOLD : C_RED;
             pset(px, py, c);
-            if (k < len - 1) { const uint8_t c2 = k < 2 ? C_GOLD : C_RED; pset(px + (dys >> 8), py - (dxs >> 8), c2); pset(px - (dys >> 8), py + (dxs >> 8), c2); }
+            if (k < len - 1) for (int d = -1; d <= 1; d += 2) pset(px + d * (dys >> 8), py - d * (dxs >> 8), k < 2 ? C_GOLD : C_RED);
         }
         // hovering low: dust rolls out along the ground both ways
         const int gx = LX(), alt = groundAt(gx) - sy;
@@ -2167,8 +2168,8 @@ static void drawShots() {
 static void drawHud() {
     R(0, 0, 128, TOP, C_INK);
     char q[8], s[12];
-    fmt(q, "", nSaved, "/", quota);
-    fmt(s, "", score);
+    fmt(q, nullptr, nSaved, "/", quota);
+    fmt(s, nullptr, score);
     const int qw = text35Width(q), sw = text35Width(s), hw = shMax() * 3 - 1;
     const int gap = (126 - 28 - qw - 31 - hw - sw) / 4;            // the five blocks spread with equal gaps between them
     int x = 1 + 28 + gap;
@@ -2244,7 +2245,7 @@ static void drawWorld() {
     if ((frameNo & 15) == 0) fprintf(stderr, "cut f%d dlv%d party%d at%d\n", frameNo, dlv, partyT, cutAt());
 #endif
     dbg::prof(7);
-    for (auto &q : pops) if (q.t) { char s[8]; fmt(s, "", q.v); t35(q.x - cam - 6, q.y - (30 - q.t) / 3, s, (q.t & 2) ? C_WHITE : C_GOLD); }
+    for (auto &q : pops) if (q.t) { char s[8]; fmt(s, nullptr, q.v); t35(q.x - cam - 6, q.y - (30 - q.t) / 3, s, (q.t & 2) ? C_WHITE : C_GOLD); }
     cam = saved;
     dbg::prof(8);
     if (!magT) drawPointer();
@@ -2723,7 +2724,7 @@ void setup() {
     toTitle();
 }
 
-static NOINL void loadStep() {                                     // the later parts of a stage's load
+static void loadStep() {                                     // the later parts of a stage's load
     if (--loadReq) { buildTile(); allTops(); }                    // (the tops now, not in the first frame drawn)
     else applyPalette();
 }
@@ -2775,7 +2776,7 @@ void loop() {
         if (++pkN >= 30) { pct = pk; pk = 0; pkN = 0; }
         const uint8_t sp = pct > 100 ? (uint8_t)(10000 / pct) : 100;
 #ifdef SL_SPEED                                                     // the readout is off unless the build asks for it (-DSL_SPEED)
-        if (state == PLAY) { char b[8]; text35s(104, 2, fmt(b, "", sp, "%"), sp < 100 ? C_RED : C_WHITE, C_INK); }
+        if (state == PLAY) { char b[8]; text35s(104, 2, fmt(b, nullptr, sp, "%"), sp < 100 ? C_RED : C_WHITE, C_INK); }
 #else
         (void)sp;
 #endif
